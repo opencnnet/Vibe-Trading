@@ -208,14 +208,20 @@ def _walk_forward_weights(
     min_periods: int,
     rebalance: int,
     insufficient: str,
+    horizon: int = 1,
 ) -> pd.DataFrame:
-    """Estimate weights at each rebalance from strictly earlier IC values."""
+    """Estimate weights at each rebalance from IC values already realized.
+
+    The IC at row ``t`` uses a return that is realized at row ``t + horizon``,
+    so a weight set at row ``p`` reads IC rows ``<= p - horizon`` only.
+    """
     names = list(ic_history)
     frame = pd.DataFrame(np.nan, index=index, columns=names)
     for position in range(0, len(index), rebalance):
         estimates: dict[str, float] = {}
+        known = max(0, position - horizon + 1)
         for name in names:
-            history = ic_history[name].iloc[:position].dropna()
+            history = ic_history[name].iloc[:known].dropna()
             if window is not None:
                 history = history.iloc[-window:]
             if len(history) < min_periods:
@@ -323,6 +329,7 @@ def combine_factors(
     weights: Mapping[str, float] | pd.DataFrame | None = None,
     window: int | None = None,
     rebalance: int = 1,
+    horizon: int = 1,
     standardize: bool = True,
     min_assets: int = _MIN_ASSETS,
     min_periods: int = 20,
@@ -351,6 +358,11 @@ def combine_factors(
             ``None`` uses all strictly earlier observations.
         rebalance: Re-estimate weights every ``rebalance`` rows; between
             rebalances the last estimate is held.
+        horizon: Rows spanned by each ``returns`` value. A return over ``h``
+            rows is realized ``h`` rows later, so IC weights set at row ``p``
+            use IC rows up to ``p - h`` only. Set it to the return horizon
+            (for example 5 for five-day forward returns); the default 1 fits
+            one-row returns.
         standardize: Cross-sectionally z-score each factor per row before
             summing. Recommended when factor units differ.
         min_assets: Minimum instruments with both a factor and a return value
@@ -380,6 +392,9 @@ def combine_factors(
             raise ValueError("panel names must be non-empty strings")
         _check_panel(panel, f"panels[{name!r}]")
     _positive_int(rebalance, "rebalance")
+    _positive_int(horizon, "horizon")
+    # Unsigned NumPy scalars would wrap a negative warm-up cutoff.
+    horizon = int(horizon)
     _positive_int(min_assets, "min_assets", minimum=2)
     _positive_int(min_periods, "min_periods", minimum=2)
     if window is not None:
@@ -435,6 +450,7 @@ def combine_factors(
             min_periods=min_periods,
             rebalance=rebalance,
             insufficient=insufficient,
+            horizon=horizon,
         )
 
     prepared = {name: _cross_sectional_z(aligned[name]) if standardize else aligned[name] for name in names}
@@ -466,6 +482,7 @@ def combine_factors(
         "standardize": bool(standardize),
         "window": window,
         "rebalance": rebalance,
+        "horizon": horizon,
         "n_factors": len(names),
         "n_observations": int(len(index)),
         "n_assets": int(len(columns)),
@@ -488,8 +505,8 @@ def combine_factors(
             "not the walk-forward weights used to build the composite",
             "composite is the weighted mean of available factors per row, "
             "renormalised by the available absolute weight",
-            f"weights are re-estimated every {rebalance} observation(s); set "
-            "rebalance to the holding horizon the strategy will use",
+            f"horizon={horizon} sets how many rows until a forward return is observable; "
+            f"rebalance={rebalance} sets how often weights are re-estimated",
         ],
     } if diagnostics else {}
 
