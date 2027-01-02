@@ -10,10 +10,15 @@ boards:
   star:
     # https://star.sse.com.cn/star/media/news/c/c_20190719_4866789.shtml
     - {from: 2019-07-22, band: "0.20"}
+  bse:
+    # https://www.csrc.gov.cn/ningxia/c105510/c1555650/content.shtml
+    - {from: 2020-07-27, band: "0.30"}
   etf:
     - {from: 2004-12-30, band: "0.10"}
   star_etf:
-    - {from: 2020-09-28, band: "0.20"}
+    - {from: 2004-12-30, band: "0.10"}
+    # SSE notice 2020-61
+    - {from: 2020-08-21, band: "0.20"}
   chinext_etf:
     - {from: 2004-12-30, band: "0.10"}
     - {from: 2020-08-24, band: "0.20"}
@@ -25,6 +30,9 @@ boards:
     - {from: 2009-10-30, band: "0.05"}
     - {from: 2020-08-24, band: "0.20"}
 ipo:
+  bse:
+    # https://www.bse.cn/qt/200025234.html
+    - {from: 2020-07-27, unrestricted_sessions: 1}
   # The early exemptions concern the daily band. Intraday halts and quote
   # ranges cannot be replayed from OHLC bars.
   main_sh:
@@ -48,7 +56,7 @@ ipo:
     - {from: 2019-07-22, unrestricted_sessions: 5}
 # SZSE's original 20% ETF list. New listings require periodic review.
 # https://docs.static.szse.cn/www/aboutus/trends/news/W020200821764606607644.pdf
-chinext_etfs: ["159804", "159810", "159814", "159908", "159915", "159948", "159949", "159952", "159955", "159956", "159957", "159958", "159964", "159966", "159967", "159971", "159977", "159991"]
+chinext_etfs: ["159781", "159804", "159810", "159814", "159908", "159915", "159948", "159949", "159952", "159955", "159956", "159957", "159958", "159964", "159966", "159967", "159971", "159977", "159991"]
 # HKEX ETP spread table, Part D, effective 2020-06-01
 # https://www.hkex.com.hk/Products/Securities/Exchange-Traded-Products/Investors?sc_lang=en
 hk_etp:

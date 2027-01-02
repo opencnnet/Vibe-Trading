@@ -25,9 +25,10 @@ from typing import Callable, Collection, Mapping
 
 import pandas as pd
 
+from ..cn_limits import price_step, segment
 from . import calendar, corporate_actions, data, session_5m, state_hash, wire
 from .limits_cn_a import (
-    PROV_LIMITS_HEURISTIC, CnALimitsClient, get_limit_status, heuristic_limit_prices)
+    PROV_LIMITS_HEURISTIC, PROV_LIMITS_UNAVAILABLE, CnALimitsClient, get_limit_status, heuristic_limit_prices)
 from .cancellation import (
     CancelRequest,
     CancelResult,
@@ -323,11 +324,13 @@ class _MatchSession:
                     f"limit band check skipped for {symbol} on {day.date}: no daily close to anchor the band")
             else:
                 up, down = self._band(symbol, day.date, sym_data)
-                code = self.rules.band_rejection(order.side, close, up, down)
+                tick = price_step(segment(symbol))
+                places = -tick.adjusted()
+                code = self.rules.band_rejection(order.side, close, up, down, tick=tick)
                 if code == "limit_up":
-                    return (code, f"close {close:.2f} at or above up limit {up:.2f}; buy rejected")
+                    return (code, f"close {close:.{places}f} at or above up limit {up:.{places}f}; buy rejected")
                 if code == "limit_down":
-                    return (code, f"close {close:.2f} at or below down limit {down:.2f}; sell rejected")
+                    return (code, f"close {close:.{places}f} at or below down limit {down:.{places}f}; sell rejected")
         return None
 
     def _execution(
@@ -346,17 +349,20 @@ class _MatchSession:
         if self._five_minute and self.rules.has_price_limits:
             sym_data = self.market_data.data[order.symbol]
             up, down = self._band(order.symbol, day.date, sym_data)
-            code = self.rules.band_rejection(order.side, price, up, down)
+            tick = price_step(segment(order.symbol))
+            places = -tick.adjusted()
+            code = self.rules.band_rejection(order.side, price, up, down, tick=tick)
             if code == "limit_up":
-                return (code, f"price {price:.2f} at or above up limit {up:.2f}; buy blocked")
+                return (code, f"price {price:.{places}f} at or above up limit {up:.{places}f}; buy blocked")
             if code == "limit_down":
-                return (code, f"price {price:.2f} at or below down limit {down:.2f}; sell blocked")
+                return (code, f"price {price:.{places}f} at or below down limit {down:.{places}f}; sell blocked")
         if order.limit is not None and price_rejection(order.side, money(price), money(order.limit)):
             anchor = "price" if self._five_minute else "close"
+            places = -price_step(segment(order.symbol)).adjusted() if self.rules.has_price_limits else 2
             detail = (
-                f"{anchor} {price:.2f} > limit {order.limit:.2f}"
+                f"{anchor} {price:.{places}f} > limit {order.limit:.{places}f}"
                 if order.side == "buy"
-                else f"{anchor} {price:.2f} < limit {order.limit:.2f}"
+                else f"{anchor} {price:.{places}f} < limit {order.limit:.{places}f}"
             )
             return ("limit_not_marketable", detail)
         if gate_qty <= 0:
@@ -459,7 +465,7 @@ class _MatchSession:
 
     def _band(self, symbol: str, day: str, sym_data: data.SymbolData) -> tuple[float | None, float | None]:
         # VD-11: CH table first (injected client), heuristic board-ratio
-        # fallback (china_a._price_limit via limits_cn_a), provenance tokens
+        # fallback (dated cn_limits via limits_cn_a), provenance tokens
         # recorded per symbol-day.  A band is never fabricated: with no table
         # row and no previous close the check is SKIPPED with a warning —
         # the reused _blocked_by_limit primitive's unknown-band semantics.
@@ -474,13 +480,15 @@ class _MatchSession:
             up, down = status.up_limit, status.down_limit
             self.limit_provenance.extend(f"{symbol}@{day}:{token}" for token in status.provenance)
         elif prev_close is not None:
-            up, down = heuristic_limit_prices(symbol, prev_close, is_st=False)
-            self.limit_provenance.append(f"{symbol}@{day}:{PROV_LIMITS_HEURISTIC}")
+            up, down = heuristic_limit_prices(symbol, prev_close, is_st=False, trade_date=day)
+            source = PROV_LIMITS_HEURISTIC if up is not None else PROV_LIMITS_UNAVAILABLE
+            self.limit_provenance.append(f"{symbol}@{day}:{source}")
         else:
             up, down = None, None
         if up is None and down is None:
+            reason = "no previous close in the fetch window" if prev_close is None else "no dated rule"
             self.warnings.append(f"limit band unavailable for {symbol} on {day}: no table row "
-                                 "and no previous close in the fetch window; price-limit check skipped")
+                                 f"and {reason}; price-limit check skipped")
         self._band_cache[key] = (up, down)
         return up, down
 

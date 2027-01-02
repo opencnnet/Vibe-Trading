@@ -295,3 +295,45 @@ class TestBarDate:
     def test_none_when_no_date(self) -> None:
         bar = pd.Series({"close": 15.0})
         assert _bar_date(bar) is None
+
+
+@pytest.mark.parametrize("history", [2, 8])
+@pytest.mark.parametrize("listing,allowed", [(None, False), ("2025-03-10", True), ("2025-03-03", False)])
+def test_window_never_establishes_ipo_age(history, listing, allowed):
+    symbol = "600000.SH"
+    dates = pd.bdate_range(end="2025-03-11", periods=history)
+    bars = pd.DataFrame(dict(open=10., high=10., low=10., close=10., pre_close=10.), index=dates)
+    bars.loc[dates[-1], ["open", "high", "low", "close"]] = 11.5
+    if listing:
+        bars["listing_date"] = listing
+    weights = pd.DataFrame({symbol: 0.0}, index=dates)
+    weights.iloc[-1] = 0.5
+    engine = _make_engine()
+    engine._execute_bars(dates, {symbol: bars}, bars[["close"]].rename(columns={"close": symbol}),
+                         weights, [symbol])
+    assert any(fill.action == "open" for fill in engine.fill_records) is allowed
+
+
+@pytest.mark.parametrize("symbol,day,allowed", [
+    ("300059.SZ", 20200821, False), ("300059.SZ", 20200824, True),
+    ("302132.SZ", 20261224, True), ("159781.SZ", 20261224, True),
+    ("588000.SH", 20261224, True), ("510300.SH", 20261224, False),
+])
+def test_dated_bands_across_backtest_and_paper(symbol, day, allowed):
+    from src.paper.matching.limits_cn_a import heuristic_limit_prices
+
+    bar = pd.Series(dict(trade_date=day, pre_close=10., open=11.5, close=10.))
+    assert _make_engine().can_execute(symbol, 1, bar) is allowed
+    upper, _ = heuristic_limit_prices(symbol, 10., False, str(day))
+    assert upper == (12. if allowed else 11.)
+
+
+def test_risk_warning_and_fund_tick_boundaries():
+    engine = _make_engine(slippage=0)
+    bar = _make_bar(close=10.5, pre_close=10, trade_date="2026-07-03")
+    bar["is_st"] = True
+    assert not engine.can_execute("600000.SH", 1, bar)
+    bar["trade_date"] = pd.Timestamp("2026-07-06")
+    assert engine.can_execute("600000.SH", 1, bar)
+    for price, expected in [(1.102, True), (1.103, False)]:
+        assert engine.can_execute("510300.SH", 1, _make_bar(close=price, pre_close=1.003)) is expected

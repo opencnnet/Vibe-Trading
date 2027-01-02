@@ -1,7 +1,7 @@
 """Offline tests for cn_a price-limit / ST / suspension lookups (VD-11).
 
 Table-first (fake CH client with recorded rows), heuristic fallback (the
-imported china_a._price_limit board ratios + Decimal ROUND_HALF_UP), and
+dated mainland board ratios + Decimal ROUND_HALF_UP), and
 provenance recording.  Never the network, never live ClickHouse.
 """
 
@@ -99,9 +99,11 @@ def test_st_from_table_overrides_heuristic_ratio_to_five_percent() -> None:
     # The engine heuristic cannot detect ST from the code alone (known gap);
     # the paper path closes it with stk_st_daily.
     client = FakeLimitsClient(st=[{"type": "ST", "type_name": "ST"}])
-    status = get_limit_status(client, "600519.SH", _TRADE_DATE, prev_close=10.0)
+    status = get_limit_status(client, "600519.SH", "2026-07-03", prev_close=10.0)
     assert status.is_st is True
     assert (status.up_limit, status.down_limit) == (10.5, 9.5)
+    later = get_limit_status(client, "600519.SH", "2026-07-06", prev_close=10.0)
+    assert later.is_st and (later.up_limit, later.down_limit) == (11.0, 9.0)
     assert PROV_ST_ROW in status.provenance
 
 

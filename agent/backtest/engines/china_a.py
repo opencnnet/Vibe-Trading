@@ -15,9 +15,13 @@ Market rules:
 
 from __future__ import annotations
 
+from datetime import date
+from decimal import Decimal
+
 import pandas as pd
 
 from backtest.engines.base import BaseEngine, bar_date as _bar_date
+from src.paper import cn_limits
 
 
 class ChinaAEngine(BaseEngine):
@@ -90,6 +94,8 @@ def _blocked_by_limit(
     bar: pd.Series,
     limit: float,
     position_direction: int | None = None,
+    *,
+    tick: Decimal | None = None,
 ) -> bool:
     """Whether a price-limit band blocks a fill on this bar.
 
@@ -115,13 +121,21 @@ def _blocked_by_limit(
             position being closed: 1 closes a long (a sell, blocked at the
             lower band), -1 closes a short (a buy, blocked at the upper band).
             Defaults to a long close, which is the cash-equity case.
+        tick: Round mainland bands to this tick. Other markets keep their own rules.
 
     Returns:
         True when the band blocks the fill. False when it does not, and also
         when no historical base price is reachable — an unknown band must not
         fabricate a block.
     """
-    band = engine.limit_band(symbol, bar, limit)
+    if tick is not None:
+        reference = engine.historical_base_price(symbol, bar)
+        if not limit or reference is None or reference <= 0:
+            return False
+        low, high = cn_limits.bounds(Decimal(str(reference)), Decimal(str(limit)), tick)
+        band = float(low), float(high)
+    else:
+        band = engine.limit_band(symbol, bar, limit)
     if band is None:
         return False
     lower, upper = band
@@ -142,25 +156,9 @@ def _blocked_by_limit(
     return fill <= lower + tol
 
 
-def _price_limit(symbol: str) -> float:
-    """Determine price limit based on board.
-
-    Args:
-        symbol: Stock code (e.g. 300001.SZ, 688001.SH, 000001.SZ).
-
-    Returns:
-        Ordinary board limit as fraction (0.10, 0.20, or 0.30).
-    """
-    code = symbol.split(".")[0] if "." in symbol else symbol
-    # ChiNext (300xxx/301xxx) / STAR (688xxx, 689xxx CDRs): ±20%
-    if code.startswith(("300", "301", "688", "689")):
-        return 0.20
-    # Beijing exchange: ±30%. Current codes are 920xxx; legacy 4xxxxx/8xxxxx
-    # codes remain in historical data.
-    if len(code) == 6 and code.startswith(("4", "8", "920")):
-        return 0.30
-    # Main board: ±10%
-    return 0.10
+def _price_limit(symbol: str, day: date | None = None, is_st: bool = False) -> float:
+    """Return the ordinary band, or zero before its effective date."""
+    return float(cn_limits.width(cn_limits.segment(symbol), day, is_st) or 0)
 
 
 def _order_grid(symbol: str) -> tuple[int, int]:
@@ -197,16 +195,29 @@ def china_a_can_execute(state, rules, symbol: str, direction: int, bar: pd.Serie
         return False
 
     # 2. T+1: can't sell shares bought today
+    bar_date = _bar_date(bar)
     if direction == 0:
         pos = state.positions.get(symbol)
         if pos is not None:
-            bar_date = _bar_date(bar)
             entry_date = pos.entry_time.date() if hasattr(pos.entry_time, "date") else None
             if bar_date is not None and entry_date is not None and bar_date == entry_date:
                 return False
 
     # 3. Price limits, tested at execution time (see _blocked_by_limit).
-    if _blocked_by_limit(state, symbol, direction, bar, _price_limit(symbol)):
+    board = cn_limits.segment(symbol)
+    listing = bar.get("listing_date")
+    if bar_date is not None and pd.notna(listing):
+        try:
+            listed = listing.date() if isinstance(listing, pd.Timestamp) else date.fromisoformat(str(listing))
+        except ValueError:
+            listed = None
+        if listed and bar_date < listed:
+            return False
+        if cn_limits.ipo_exempt(symbol, board, listed, bar_date):
+            return True
+    is_st = str(bar.get("is_st", "")).lower() in {"true", "1", "1.0"}
+    limit = _price_limit(symbol, bar_date, is_st)
+    if _blocked_by_limit(state, symbol, direction, bar, limit, tick=cn_limits.price_step(board)):
         return False
 
     return True

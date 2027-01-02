@@ -739,3 +739,13 @@ def test_foreign_holding_must_reconcile_to_frozen_rate_and_invested_amount():
             assert close()["gap"] == "invalid"
             db.execute("DROP TABLE nav_holdings")
             assert close() == original
+
+
+@pytest.mark.parametrize("symbol,fund", [("302132.SZ", False), ("159781.SZ", True), ("589220.SH", True)])
+def test_saved_account_uses_same_dated_band(symbol, fund):
+    instrument = Instrument(symbol, "cn_a", "CNY", None, fund)
+    previous = _bar("2026-12-23", ("10",) * 4)
+    inside = _bar("2026-12-24", ("11.5",) * 4)
+    locked = _bar("2026-12-24", ("12",) * 4)
+    assert decide(instrument, "buy", "open", None, inside, previous).price == Decimal("11.5")
+    assert decide(instrument, "buy", "open", None, locked, previous).reason == "limit_up"

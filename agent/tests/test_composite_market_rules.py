@@ -97,3 +97,11 @@ class TestSingleMarketUnchanged:
         engine._code_to_col = {"600000.SH": 0}
         engine._bar_idx = 1
         assert engine.can_execute("600000.SH", 0, _bar(95.0, 95.0, "2026-03-03")) is False
+
+
+def test_composite_uses_chinext_rule_on_trade_date():
+    engine = CompositeEngine({"initial_cash": 1000000, "slippage": 0}, ["300059.SZ", "RELIANCE.NS"])
+    engine._active_symbol = "300059.SZ"
+    for day, allowed in [("2020-08-21", False), ("2020-08-24", True)]:
+        bar = pd.Series({"open": 11.5, "pre_close": 10., "close": 10.}, name=pd.Timestamp(day))
+        assert engine.can_execute("300059.SZ", 1, bar) is allowed

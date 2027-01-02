@@ -291,7 +291,11 @@ The exact quoted basis is:
 
 ### Compatibility and rule versioning
 
-Stored results retain their original rule version and fingerprint. New five-minute matches use `pt-rules-v6` for shared bar liquidity. The fingerprint includes `order_volume_ratio` for a
+Stored results retain their original rule version and fingerprint. New matches use `pt-rules-v7` for dated mainland bands and fund ticks.
+Backtests, one-off simulations and saved accounts share `price_limits.yaml`.
+Published daily limits take priority over estimates. Only explicit IPO dates
+can exempt initial exchange sessions. Trimming or extending the history never
+establishes an IPO. Without a risk-warning flag the ordinary board rule applies. The fingerprint includes `order_volume_ratio` for a
 `volume_share` call, so archived results retain the rule set that produced
 them.
 
@@ -365,7 +369,7 @@ state and writes nothing.
 - **5m strategy UNIVERSE is strict.** An order on a position outside the
   declared `UNIVERSE` fails the whole call, so such a position cannot be reduced
   by a 5m strategy step; use the 1d step for that.
-- **Matching changes are versioned.** `pt-rules-v6` shares bar volume across orders.
+- **Matching changes are versioned.** `pt-rules-v7` dates mainland price bands and preserves fund ticks. `pt-rules-v6` shares bar volume across orders.
   `pt-rules-v5` used independent caps. `pt-rules-v4` identifies chronological
   matching across symbols and submission order at shared timestamps.
   `pt-rules-v3` identified the immediate price-limit market cancellation;

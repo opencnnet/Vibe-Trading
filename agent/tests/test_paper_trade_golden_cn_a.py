@@ -258,3 +258,11 @@ def test_same_inputs_produce_identical_outcomes() -> None:
     assert first.end_state == second.end_state
     assert first.warnings == second.warnings
     assert first.effective_fee_model == second.effective_fee_model
+
+
+def test_short_history_does_not_waive_daily_band():
+    symbol = "600519.SH"
+    frames = {symbol: _frame([(_PREV, 10.0), (_DAY, 11.5)])}
+    request = _request(10000., [], [{"symbol": symbol, "side": "buy", "qty": 100}])
+    outcome = _match(request, _fetch(frames, [symbol]))
+    assert [row.reason_code for row in outcome.rejected_orders] == ["limit_up"]

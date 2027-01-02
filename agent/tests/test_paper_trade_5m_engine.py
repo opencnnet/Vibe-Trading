@@ -655,3 +655,30 @@ def test_zero_volume_bar_cannot_fill():
     bars.loc[stamp, ["open", "high", "low", "close", "volume"]] = [10, 10, 10, 10, 0]
     outcome = _outcome(orders=[_buy()], five={_SYM: bars})
     assert outcome.fills[0].price == 10.2
+
+
+@pytest.mark.parametrize("model", ["bar_median", "bar_close"])
+@pytest.mark.parametrize("price,blocked", [(1.102, False), (1.103, True)])
+def test_fund_band_retains_third_decimal(price, blocked, model):
+    symbol = "510300.SH"
+    result = _outcome(
+        orders=[_buy(symbol=symbol)], symbols=[symbol], path_model=model,
+        daily={symbol: _daily([(_PREV, 1.003), (_DAY, price)])},
+        five={symbol: _flat_5m(_DAY, price)},
+    )
+    assert result.error is None
+    assert bool(result.fills) is not blocked
+    if blocked:
+        assert "up limit 1.103" in result.events[0].detail
+    else:
+        assert result.fills[0].price == price
+
+
+def test_fund_limit_touch_is_not_a_trade():
+    symbol = "510300.SH"
+    result = _outcome(
+        orders=[_buy(symbol=symbol, limit=1.102)], symbols=[symbol],
+        daily={symbol: _daily([(_PREV, 1.003), (_DAY, 1.102)])},
+        five={symbol: _flat_5m(_DAY, 1.102)},
+    )
+    assert result.error is None and not result.fills

@@ -2791,7 +2791,12 @@ def bar_date(bar: pd.Series):
             if hasattr(val, "date"):
                 return val.date()
             try:
-                return pd.Timestamp(val).date()
+                # Numeric YYYYMMDD is a session label, not epoch nanoseconds.
+                if isinstance(val, (int, float, np.integer, np.floating)) and pd.notna(val):
+                    if 10000101 <= val <= 99991231 and val == int(val):
+                        val = str(int(val))
+                if pd.notna(val):
+                    return pd.Timestamp(val).date()
             except Exception:
                 pass
     # Fall back to bar name (index timestamp)

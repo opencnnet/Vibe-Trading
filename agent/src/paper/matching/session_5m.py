@@ -8,9 +8,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 from typing import TYPE_CHECKING, Any, Sequence
 
+from ..cn_limits import price_step, segment
 from . import volume_policy
 from .cancellation import (
     CALLER_CANCEL_REASON,
@@ -19,7 +20,7 @@ from .cancellation import (
     assign_order_ids,
 )
 from .order_lifecycle import _ACTIVE_STATUSES, OrderBook, OrderState
-from .rules import CN_A_LOT_SHARES, money, quantize_money
+from .rules import CN_A_LOT_SHARES, money
 from .schema import CANCELED_REASON_CODE, DEFAULT_ORDER_VOLUME_RATIO, CanceledOrder, Order, SessionEvent
 
 if TYPE_CHECKING:
@@ -32,12 +33,12 @@ __all__ = ["VOLUME_CAP_REASON", "match_orders_5m"]
 VOLUME_CAP_REASON = "canceled_after_volume_cap"
 
 
-def bar_price(open_, high, low, close, model="bar_median") -> Decimal:
+def bar_price(open_, high, low, close, model="bar_median", *, tick=price_step("main")) -> Decimal:
     """Price an observed bar at its close or the mean of its two middle prices."""
     if model == "bar_close":
-        return quantize_money(money(close))
+        return money(close).quantize(tick, rounding=ROUND_HALF_UP)
     prices = sorted(map(money, (open_, high, low, close)))
-    return quantize_money((prices[1] + prices[2]) / Decimal(2))
+    return ((prices[1] + prices[2]) / Decimal(2)).quantize(tick, rounding=ROUND_HALF_UP)
 
 
 def limit_fill_price(order: Order, ref: Decimal, bar: Any, *, first_bar: bool) -> Decimal | None:
@@ -51,8 +52,9 @@ def limit_fill_price(order: Order, ref: Decimal, bar: Any, *, first_bar: bool) -
     limit; at equality the bar-low/high rule alone decides.
     """
     limit = money(order.limit)
-    low = quantize_money(money(float(bar["low"])))
-    high = quantize_money(money(float(bar["high"])))
+    tick = price_step(segment(order.symbol))
+    low = money(float(bar["low"])).quantize(tick, rounding=ROUND_HALF_UP)
+    high = money(float(bar["high"])).quantize(tick, rounding=ROUND_HALF_UP)
     if order.side == "buy":
         if first_bar and ref < limit:
             return ref
@@ -107,7 +109,8 @@ def match_bars(timeline, orders, eligible, *, path_model="bar_median", before_ba
             if float(bar["volume"]) > 0:
                 values = (float(bar[k]) for k in ("open", "high", "low", "close"))
                 cap = volume_policy.limit_bar_cap(bar["volume"], ratio, CN_A_LOT_SHARES)
-                live[symbol] = bar, bar_price(*values, model=path_model), BarLiquidity(cap)
+                ref = bar_price(*values, model=path_model, tick=price_step(segment(symbol)))
+                live[symbol] = bar, ref, BarLiquidity(cap)
         for oid, order in orders.items():
             if order.symbol not in live or not eligible(oid, timestamp):
                 continue
